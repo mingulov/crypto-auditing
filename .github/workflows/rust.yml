@@ -36,7 +36,7 @@ jobs:
           - runtime: tokio
             agent-features: --no-default-features
     container:
-      image: ghcr.io/latchset/crypto-auditing:main
+      image: ghcr.io/mingulov/crypto-auditing-ci:fork-test
       options: --privileged
     steps:
     - uses: actions/checkout@v7
@@ -74,7 +74,7 @@ jobs:
         # CAP_PERFMON.  6.1 and 6.6 lack bpf_copy_from_user_str.
         kernel: [v6.1.145, v6.6.164, v6.12.121, v6.18.67, v7.3.8]
     container:
-      image: ghcr.io/latchset/crypto-auditing:main
+      image: ghcr.io/mingulov/crypto-auditing-ci:fork-test
       options: --privileged
     steps:
     - uses: actions/checkout@v7
