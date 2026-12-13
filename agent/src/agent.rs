@@ -147,6 +147,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     open_skel.progs.data.set_flags(BPF_F_SLEEPABLE);
     let skel = open_skel.load()?;
 
+    // Each probe is named after the BPF program that handles it
+    macro_rules! probes {
+        ($($name:ident),* $(,)?) => {
+            [$((stringify!($name), &skel.progs.$name)),*]
+        };
+    }
+    let probes = probes![
+        new_context,
+        word_data,
+        string_data,
+        blob_data,
+        data,
+        new_context_with_data,
+        release_context,
+    ];
+
     let mut links = Vec::new();
     for (index, library) in config.library.iter().enumerate() {
         let file = match File::open(library) {
@@ -186,42 +202,31 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ..Default::default()
         };
 
-        let probes = [
-            ("new_context", &skel.progs.new_context),
-            ("word_data", &skel.progs.word_data),
-            ("string_data", &skel.progs.string_data),
-            ("blob_data", &skel.progs.blob_data),
-            ("data", &skel.progs.data),
-            ("new_context_with_data", &skel.progs.new_context_with_data),
-            ("release_context", &skel.progs.release_context),
-        ];
-
         // A library may define only a subset of the probes, so a
         // failure to attach one of them is not fatal
-        let mut attached = 0;
-        for (probe, prog) in probes {
-            match prog.attach_usdt_with_opts(
-                -1, // any process
-                library,
-                "crypto_auditing",
-                probe,
-                opts(),
-            ) {
-                Ok(link) => {
-                    links.push(link);
-                    attached += 1;
-                }
-                Err(e) => {
-                    info!(library = %library.display(), probe, error = format!("{e:#}"), "unable to attach probe");
-                }
-            }
-        }
+        let attached: Vec<_> = probes
+            .iter()
+            .filter_map(|&(probe, prog)| {
+                prog.attach_usdt_with_opts(
+                    -1, // any process
+                    library,
+                    "crypto_auditing",
+                    probe,
+                    opts(),
+                )
+                .inspect_err(|e| {
+                    info!(library = %library.display(), probe, error = %format_args!("{e:#}"), "unable to attach probe");
+                })
+                .ok()
+            })
+            .collect();
 
-        if attached == 0 {
+        if attached.is_empty() {
             warn!(library = %library.display(), "no probes attached, no events will be collected from library");
         } else {
-            info!(library = %library.display(), attached, total = probes.len(), "attached probes");
+            info!(library = %library.display(), attached = attached.len(), total = probes.len(), "attached probes");
         }
+        links.extend(attached);
     }
 
     start(async {
